@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>ХРАЗ: Нейробиологический эксперимент</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root {
+      --bg-dark: #101417;
+      --panel-bg: rgba(18, 24, 28, 0.92);
+      --border-color: #394b54;
+      --accent-red: #d94343;
+      --accent-amber: #e09f3e;
+      --accent-teal: #4ea8de;
+      --text-main: #e6ece8;
+      --text-muted: #8fa3ad;
+    }
+
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+
+    body {
+      margin: 0; padding: 0; background-color: var(--bg-dark); color: var(--text-main);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      height: 100vh; height: 100dvh; display: flex; flex-direction: column; overflow: hidden;
+    }
+
+    /* Верхняя панель */
+    .top-bar {
+      padding: 10px 14px; background: var(--panel-bg); border-bottom: 1px solid var(--border-color);
+      display: flex; flex-direction: column; gap: 6px; z-index: 10;
+    }
+    .header-row { display: flex; justify-content: space-between; align-items: center; font-size: 12px; }
+    .title-tag { font-weight: 700; letter-spacing: 0.5px; color: var(--accent-amber); }
+    .controls-mini { display: flex; gap: 6px; }
+    .icon-btn { background: #1a2328; border: 1px solid var(--border-color); color: var(--text-main); border-radius: 8px; padding: 4px 9px; font-size: 12px; cursor: pointer; }
+    .icon-btn.active { border-color: var(--accent-teal); color: var(--accent-teal); }
+
+    .meter-wrap { display: flex; align-items: center; gap: 10px; }
+    .meter-bar { flex: 1; height: 12px; background: #0c1013; border: 1px solid var(--border-color); border-radius: 99px; overflow: hidden; position: relative; }
+    .meter-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #4ea8de, #e09f3e, #d94343); transition: width 0.25s ease-out; }
+    .meter-val { font-size: 13px; font-weight: 700; min-width: 44px; text-align: right; font-variant-numeric: tabular-nums; }
+
+    /* Сцена */
+    .stage { flex: 1; position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden; background: #141a1e; }
+    #scene-svg { width: 100%; height: 100%; max-width: 480px; display: block; transition: transform 2s ease-in-out; }
+    .stage.ending #scene-svg { transform: scale(3) translateY(-10%); }
+
+    .hit-zone { fill: rgba(78, 168, 222, 0); stroke: rgba(78, 168, 222, 0); stroke-width: 1.5; stroke-dasharray: 4 3; cursor: pointer; transition: fill 0.2s, stroke 0.2s; }
+    .stage.show-z .hit-zone { fill: rgba(78, 168, 222, 0.14); stroke: rgba(78, 168, 222, 0.55); }
+    .hit-zone:active { fill: rgba(217, 67, 67, 0.28); }
+    .stage.ending .hit-zone { pointer-events: none; opacity: 0; }
+
+    .kiss { position: absolute; pointer-events: none; font-size: 22px; transform: translate(-50%, -50%) scale(0.5); animation: popKiss 1.1s forwards ease-out; z-index: 5; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.5)); }
+    @keyframes popKiss {
+      0% { opacity: 0; transform: translate(-50%, -50%) scale(0.4) rotate(-12deg); }
+      20% { opacity: 1; transform: translate(-50%, -60%) scale(1.15) rotate(8deg); }
+      100% { opacity: 0; transform: translate(-50%, -115%) scale(0.95) rotate(0deg); }
+    }
+
+    .zone-toast { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); background: rgba(13, 18, 21, 0.85); border: 1px solid var(--border-color); padding: 4px 12px; border-radius: 99px; font-size: 11px; color: var(--accent-teal); pointer-events: none; opacity: 0; transition: opacity 0.2s; z-index: 6; }
+    .zone-toast.vis { opacity: 1; }
+
+    /* Нижняя панель */
+    .bottom-panel { background: var(--panel-bg); border-top: 1px solid var(--border-color); padding: 12px 14px 16px; display: flex; flex-direction: column; gap: 10px; z-index: 10; }
+    .speech-box { background: #0d1215; border: 1px solid #2b3940; border-left: 3px solid var(--accent-amber); border-radius: 10px; padding: 10px 12px; min-height: 74px; display: flex; flex-direction: column; justify-content: center; transition: border-color 0.5s; }
+    .speech-box.ending-box { border-left-color: var(--accent-red); background: #1a0e0e; }
+    .speech-meta { font-size: 10px; text-transform: uppercase; letter-spacing: 0.8px; color: var(--text-muted); margin-bottom: 4px; display: flex; justify-content: space-between; }
+    .speech-text { font-size: 13.5px; line-height: 1.38; color: var(--text-main); }
+
+    .intensity-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; transition: opacity 0.3s; }
+    .intensity-grid.disabled { opacity: 0.3; pointer-events: none; }
+    .int-btn { background: #172026; border: 1px solid var(--border-color); color: var(--text-muted); border-radius: 9px; padding: 8px 4px; font-size: 12px; font-weight: 600; cursor: pointer; transition: all 0.15s; text-align: center; }
+    .int-btn.sel { background: #243640; color: #fff; border-color: var(--accent-amber); box-shadow: 0 0 10px rgba(224, 159, 62, 0.2); }
+
+    #restart-btn { display: none; width: 100%; padding: 12px; font-size: 15px; font-weight: 600; background: var(--accent-red); color: #fff; border: none; border-radius: 10px; cursor: pointer; margin-top: 5px; animation: fadeIn 1s; }
+    @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+  </style>
+</head>
+<body>
+
+  <div class="top-bar">
+    <div class="header-row">
+      <span class="title-tag">ОБЪЕКТ: Х. Р. ЗАХАРОВ</span>
+      <div class="controls-mini">
+        <button id="bzones" class="icon-btn">Зоны</button>
+        <button id="bsound" class="icon-btn active">Звук: ВКЛ</button>
+      </div>
+    </div>
+    <div class="meter-wrap">
+      <span style="font-size:11px; color:var(--text-muted);">СМУЩЕНИЕ</span>
+      <div class="meter-bar">
+        <div id="mfill" class="meter-fill"></div>
+      </div>
+      <span id="mval" class="meter-val">0%</span>
+    </div>
+  </div>
+
+  <div class="stage" id="stage">
+    <div id="toast" class="zone-toast">Зона: Щёки</div>
+
+    <svg id="scene-svg" viewBox="0 0 400 460" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <radialGradient id="labGlow" cx="50%" cy="38%" r="65%">
+          <stop offset="0%" stop-color="#263842" />
+          <stop offset="60%" stop-color="#162026" />
+          <stop offset="100%" stop-color="#0d1215" />
+        </radialGradient>
+      </defs>
+      <rect width="400" height="460" fill="url(#labGlow)"/>
+      
+      <g id="character">
+        <path d="M 100 460 L 120 320 Q 150 300 200 300 Q 250 300 280 320 L 300 460 Z" fill="#2c353a"/>
+        <path d="M 160 300 L 200 380 L 240 300 Z" fill="#1f262a"/>
+        <path d="M 190 300 L 200 380 L 210 300 Z" fill="#d94343"/>
+
+        <ellipse cx="200" cy="200" rx="80" ry="95" fill="#e8c9b3"/>
+        
+        <ellipse cx="120" cy="200" rx="15" ry="25" fill="#e8c9b3"/>
+        <ellipse cx="280" cy="200" rx="15" ry="25" fill="#e8c9b3"/>
+        
+        <circle id="blush" cx="155" cy="210" r="25" fill="#d94343" opacity="0" filter="blur(4px)"/>
+        <circle id="blush2" cx="245" cy="210" r="25" fill="#d94343" opacity="0" filter="blur(4px)"/>
+        <path id="sweat" d="M 270 120 Q 280 140 270 150 Q 260 140 270 120" fill="#4ea8de" opacity="0"/>
+
+        <path d="M 125 120 Q 140 70 200 70 Q 260 70 275 120 Q 260 110 200 110 Q 140 110 125 120 Z" fill="#6b7a83"/>
+        <path d="M 135 100 Q 160 80 200 80" stroke="#8fa3ad" stroke-width="2" fill="none"/>
+        <path d="M 265 100 Q 240 80 200 80" stroke="#8fa3ad" stroke-width="2" fill="none"/>
+
+        <g id="glasses" transform="rotate(0 200 195)">
+          <line x1="120" y1="195" x2="155" y2="195" stroke="#1a1a1a" stroke-width="4"/>
+          <line x1="245" y1="195" x2="280" y2="195" stroke="#1a1a1a" stroke-width="4"/>
+          <rect x="155" y="180" width="45" height="30" rx="5" fill="rgba(78, 168, 222, 0.1)" stroke="#1a1a1a" stroke-width="4"/>
+          <rect x="200" y="180" width="45" height="30" rx="5" fill="rgba(78, 168, 222, 0.1)" stroke="#1a1a1a" stroke-width="4"/>
+          <path id="glare" d="M 160 185 L 180 185 L 170 205 Z" fill="#fff" opacity="0.25"/>
+        </g>
+
+        <circle id="pl" cx="175" cy="195" r="3.5" fill="#1a1a1a"/>
+        <circle id="pr" cx="225" cy="195" r="3.5" fill="#1a1a1a"/>
+
+        <path id="bl" d="M 155 170 Q 175 165 190 175" stroke="#4a3b32" stroke-width="5" stroke-linecap="round" fill="none"/>
+        <path id="br" d="M 245 170 Q 225 165 210 175" stroke="#4a3b32" stroke-width="5" stroke-linecap="round" fill="none"/>
+
+        <path id="mouth" d="M 185 245 Q 200 250 215 245" stroke="#4a3b32" stroke-width="4" stroke-linecap="round" fill="none"/>
+        
+        <rect x="130" y="230" width="30" height="10" rx="2" fill="#e8c9b3" stroke="#d1b196" stroke-width="1" transform="rotate(-15 145 235)"/>
+        <line x1="135" y1="228" x2="140" y2="240" stroke="#a89686" stroke-width="1" transform="rotate(-15 145 235)"/>
+        <line x1="145" y1="228" x2="150" y2="240" stroke="#a89686" stroke-width="1" transform="rotate(-15 145 235)"/>
+      </g>
+
+      <g id="hit-zones">
+        <circle class="hz hit-zone" data-z="crown" cx="200" cy="80" r="30" />
+        <circle class="hz hit-zone" data-z="forehead" cx="200" cy="140" r="35" />
+        <circle class="hz hit-zone" data-z="nose" cx="200" cy="215" r="15" />
+        <circle class="hz hit-zone" data-z="cheeks" cx="200" cy="240" r="45" />
+        <circle class="hz hit-zone" data-z="ears" cx="120" cy="200" r="20" />
+        <circle class="hz hit-zone" data-z="neck" cx="200" cy="320" r="40" />
+        <circle class="hz hit-zone" data-z="lips" cx="200" cy="248" r="20" />
+      </g>
+    </svg>
+  </div>
+
+  <div class="bottom-panel">
+    <div class="speech-box" id="speech-box">
+      <div class="speech-meta">
+        <span id="zlbl">ЗОНА: —</span>
+        <span id="elbl">СОСТОЯНИЕ: ГОМЕОСТАЗ</span>
+      </div>
+      <div id="stxt" class="speech-text">«Кхм... Вы нарушаете регламент пребывания в лаборатории. Соблюдайте дистанцию.»</div>
+      <button id="restart-btn">Провести эксперимент ещё раз</button>
+    </div>
+    <div class="intensity-grid" id="intensity-grid">
+      <button class="ibtn sel" data-lvl="shy">Робкий</button>
+      <button class="ibtn" data-lvl="confident">Уверенный</button>
+      <button class="ibtn" data-lvl="persistent">Настойчивый</button>
+      <button class="ibtn" data-lvl="bold">Дерзкий</button>
+    </div>
+  </div>
+
+  <script>
+    // Инициализация Telegram (если в боте)
+    if (window.Telegram && window.Telegram.WebApp) {
+        window.Telegram.WebApp.ready();
+        window.Telegram.WebApp.expand();
+        window.Telegram.WebApp.BackButton.show();
+        window.Telegram.WebApp.BackButton.onClick(() => {
+            window.Telegram.WebApp.close();
+        });
+    }
+
+    let blush = 0, lvl = "shy", snd = true, lastT = 0, shock = false, calmTh = 0, actx = null;
+    let kissCount = 0;
+    let isGameOver = false;
+    
+    const mfill = document.getElementById("mfill"), mval = document.getElementById("mval");
+    const stxt = document.getElementById("stxt"), elbl = document.getElementById("elbl"), zlbl = document.getElementById("zlbl");
+    const stage = document.getElementById("stage"), toast = document.getElementById("toast");
+    const speechBox = document.getElementById("speech-box");
+    const intensityGrid = document.getElementById("intensity-grid");
+    const restartBtn = document.getElementById("restart-btn");
+
+    const ZONES = {
+        crown: { n: "Макушка", m: 0.7 },
+        forehead: { n: "Лоб", m: 0.8 },
+        nose: { n: "Нос", m: 0.9 },
+        cheeks: { n: "Щёки", m: 1.1 },
+        ears: { n: "Уши", m: 1.5 },
+        neck: { n: "Шея", m: 1.8 },
+        lips: { n: "Губы", m: 2.5 }
+    };
+
+    const LVLS = {
+        shy: { n: "Робкий", g: 3.5, e: "СМУЩЕНИЕ И НАСМЕШКА" },
+        confident: { n: "Уверенный", g: 5.0, e: "ТРЕВОГА / ДИСКОМФОРТ" },
+        persistent: { n: "Настойчивый", g: 6.5, e: "ЛЁГКИЙ ИСПУГ" },
+        bold: { n: "Дерзкий", g: 8.0, e: "РАЗДРАЖЕНИЕ И ЗЛОСТЬ" }
+    };
+
+    const LINES = {
+        z: {
+            crown: ["«Теменная область — не объект для патерналистских манипуляций. Моя нейросеть не нуждается в поощрении.»", "«Воздействие на свод черепа лишено научного смысла. Вы пытаетесь снизить мой когнитивный статус?»"],
+            forehead: ["«Стимуляция области префронтальной коры... Вы проверяете терморегуляцию моих лобных долей?»", "«Снисходительный жест. Мой пульс даже не изменился... почти.»"],
+            nose: ["«Тактильный контакт с хрящевой перегородкой носа провоцирует рефлекторный спазм. Абсолютно нерационально.»", "«Вы намеренно дестабилизируете мой дыхательный цикл? Весьма незрелый эксперимент.»"],
+            cheeks: ["«Локальная гиперемия скуловой области... Вы вызываете неконтролируемый приток крови к капиллярам.»", "«Фиксирую выброс нейромедиаторов в синаптическую щель. Прекратите провоцировать вегетатику.»"],
+            ears: ["«Ушная раковина крайне густо иннервирована! Прекратите стимулировать периферические рецепторы!»", "«Акустический канал и мочка — зона повышенной сенсорной уязвимости! Немедленно отстранитесь!»"],
+            neck: ["«Критическая зона! Прямая стимуляция каротидного синуса и блуждающего нерва вызывает резкую тахикардию!»", "«Вы в опасной близости от сонной артерии! Это вызывает острый сбой вегетативной регуляции!»"],
+            lips: [
+                ["«М-м-м... Ч-что вы делаете?! Это не входит в протокол эксперимента!»", "«Кхм... Ваш тактильный контакт с слизистой оболочкой... Абсолютно... неэтичен...»"],
+                ["«Вы... Вы снова? Я начинаю подозревать, что это уже не научный интерес...»", "«Прекратите... Мои сенсоры сбиваются. Я не могу сосредоточиться на показателях.»"],
+                ["«Х-хватит... Пожалуйста. Я уже не сопротивляюсь, но это... это слишком.»", "«Ваши действия... Они вызывают странный резонанс в моей системе. Я теряю волю...»"],
+                ["«М-м... Не останавливайтесь... То есть, ПРЕКРАТИТЕ! Я теряю контроль над протоколом...»", "«Я... Я сдаюсь. Делайте, что хотите. Только не говорите об этом Совету...»"]
+            ]
+        },
+        l: {
+            shy: ["«Кхм... Довольно робкий импульс для столь смелого эксперимента. Ваш пульс выдаёт вас сильнее.»", "«Забавная попытка. Минимальная амплитуда контакта, но вы сбиваете мне рабочий ритм.»"],
+            confident: ["«Постойте... Сбавьте интенсивность, вы нарушаете протокол допустимой дистанции!»", "«Неподконтрольная переменная... Мои защитные механизмы не были откалиброваны под такой напор.»"],
+            persistent: ["«Вы действуете слишком настойчиво! Я теряю контроль над вегетативными реакциями организма!»", "«Повторяющийся стимул блокирует префронтальное торможение... Прекратите немедленно!»"],
+            bold: ["«Прекратите немедленно! Это прямое, вопиющее нарушение всех мыслимых границ!»", "«Вы переходите черту! Я не подопытный биоматериал для подобных дерзких выходок!»"]
+        },
+        s100: ["«Кхм... Бля... Я в шоке. Нейронные связи окончательно перегружены... Система дала сбой.»", "«Критическая ошибка анализа... Когнитивный диссонанс достиг ста процентов. Нужна перезагрузка...»"],
+        calm: ["«Дыхательный ритм стабилизируется... Вегетативная нервная система восстанавливает гомеостаз.»", "«Уровень кортизола и адреналина снижается. Продолжайте соблюдать дистанцию.»", "«Синаптическая активность вернулась к базовым показателям. Инцидент исчерпан.»"],
+        ending: "«Хватит... Вы добились своего. Протоколы... Они больше не имеют значения. Идите сюда.»
+    };
+
+    const rnd = a => a[Math.floor(Math.random() * a.length)];
+
+    function initAudio() {
+        if (!actx) {
+            const AC = window.AudioContext || window.webkitAudioContext;
+            if (AC) actx = new AC();
+        }
+        if (actx && actx.state === "suspended") actx.resume();
+    }
+
+    function playSnd(mode) {
+        if (!snd) return;
+        initAudio();
+        if (!actx) return;
+        const t = actx.currentTime, o = actx.createOscillator(), g = actx.createGain();
+        const f = mode === "shy" ? 520 : mode === "bold" ? 310 : 410;
+        o.frequency.setValueAtTime(f, t);
+        o.frequency.exponentialRampToValueAtTime(f * 2, t + 0.06);
+        o.frequency.exponentialRampToValueAtTime(140, t + 0.12);
+        g.gain.setValueAtTime(0.01, t);
+        g.gain.linearRampToValueAtTime(0.2, t + 0.03);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+        o.connect(g); g.connect(actx.destination);
+        o.start(t); o.stop(t + 0.12);
+    }
+
+    function speak(txt, mode, isS) {
+        if (!snd || !("speechSynthesis" in window)) return;
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(txt.replace(/[«»]/g, ""));
+        u.lang = "ru-RU";
+        u.pitch = isS ? 0.75 : mode === "bold" ? 0.86 : 0.82;
+        u.rate = isS ? 0.85 : mode === "bold" ? 1.12 : 0.98;
+        window.speechSynthesis.speak(u);
+    }
+
+    function setFace(mode) {
+        const blushEl = document.getElementById("blush");
+        const blush2El = document.getElementById("blush2");
+        const sweatEl = document.getElementById("sweat");
+        const bl = document.getElementById("bl"), br = document.getElementById("br");
+        const m = document.getElementById("mouth"), gl = document.getElementById("glasses");
+        const pl = document.getElementById("pl"), pr = document.getElementById("pr"), glare = document.getElementById("glare");
+        
+        let baseBlush = blush;
+        if (kissCount > 15) baseBlush = Math.max(baseBlush, 40);
+        if (kissCount > 30) baseBlush = Math.max(baseBlush, 70);
+
+        const op = Math.min(1, baseBlush / 100).toFixed(2);
+        if(blushEl) blushEl.setAttribute("opacity", op);
+        if(blush2El) blush2El.setAttribute("opacity", op);
+        if(sweatEl) sweatEl.setAttribute("opacity", blush > 55 ? ((blush - 50) / 50).toFixed(2) : "0");
+        
+        if(gl) gl.setAttribute("transform", "rotate(0 200 195)");
+        if(glare) glare.setAttribute("opacity", "0.25");
+        if(pl) pl.setAttribute("r", "3.5"); 
+        if(pr) pr.setAttribute("r", "3.5");
+
+        if (mode === "shock" || blush >= 100) {
+            if(bl) bl.setAttribute("d", "M 152 178 Q 170 172 188 182");
+            if(br) br.setAttribute("d", "M 248 178 Q 230 172 212 182");
+            if(m) m.setAttribute("d", "M 188 252 Q 200 245 212 252 Q 200 259 188 252 Z");
+            if(gl) gl.setAttribute("transform", "rotate(-3.5 200 195) translate(0,2)");
+            if(glare) glare.setAttribute("opacity", "0.75");
+            if(pl) pl.setAttribute("r", "2.4"); 
+            if(pr) pr.setAttribute("r", "2.4");
+        } else if (mode === "bold") {
+            if(bl) bl.setAttribute("d", "M 152 177 L 189 191");
+            if(br) br.setAttribute("d", "M 248 177 L 211 191");
+            if(m) m.setAttribute("d", "M 184 254 Q 200 245 216 254");
+        } else if (mode === "confident" || mode === "persistent") {
+            if(bl) bl.setAttribute("d", "M 152 183 Q 170 175 188 183"); 
+            if(br) br.setAttribute("d", "M 248 183 Q 230 175 212 183");
+            if(m) m.setAttribute("d", "M 187 252 L 213 252");
+            if(pl) pl.setAttribute("r", "2.6"); 
+            if(pr) pr.setAttribute("r", "2.6");
+        } else if (mode === "shy") {
+            if(bl) bl.setAttribute("d", "M 152 176 Q 170 172 188 184"); 
+            if(br) br.setAttribute("d", "M 248 184 L 212 188");
+            if(m) m.setAttribute("d", "M 186 249 Q 202 254 216 246");
+        } else {
+            if(bl) bl.setAttribute("d", "M 152 182 L 188 188");
+            if(br) br.setAttribute("d", "M 248 182 L 212 188");
+            if(m) m.setAttribute("d", "M 186 250 Q 200 247 214 250");
+        }
+    }
+
+    function updMeter() {
+        const r = Math.round(blush);
+        if(mfill) mfill.style.width = r + "%";
+        if(mval) mval.textContent = r + "%";
+    }
+
+    function triggerEnding() {
+        isGameOver = true;
+        stage.classList.add("ending"); 
+        speechBox.classList.add("ending-box");
+        intensityGrid.classList.add("disabled");
+        
+        elbl.textContent = "СОСТОЯНИЕ: ПРОТОКОЛ НАРУШЕН";
+        stxt.textContent = LINES.ending;
+        zlbl.textContent = "ЗОНА: БЛИЗОСТЬ";
+        
+        setTimeout(() => {
+            restartBtn.style.display = "block";
+        }, 2000);
+        
+        speak(LINES.ending, "bold", false);
+    }
+
+    document.querySelectorAll(".hz").forEach(el => {
+        el.addEventListener("pointerdown", e => {
+            if (isGameOver) return;
+            
+            e.preventDefault();
+            lastT = Date.now();
+            const zk = el.dataset.z, zi = ZONES[zk], li = LVLS[lvl];
+            
+            let isLipKiss = (zk === "lips");
+            
+            blush = Math.min(100, blush + li.g * zi.m);
+            calmTh = blush;
+            updMeter();
+            playSnd(lvl);
+
+            const rect = stage.getBoundingClientRect();
+            const k = document.createElement("div");
+            k.className = "kiss";
+            k.textContent = isLipKiss ? "💋❤️" : (lvl === "bold" ? "💋" : lvl === "shy" ? "✨" : "💖");
+            k.style.left = (e.clientX - rect.left) + "px";
+            k.style.top = (e.clientY - rect.top) + "px";
+            stage.appendChild(k);
+            setTimeout(() => k.remove(), 1000);
+
+            toast.textContent = `Зона: ${zi.n} (${li.n})`;
+            toast.classList.add("vis");
+            clearTimeout(toast._t);
+            toast._t = setTimeout(() => toast.classList.remove("vis"), 1100);
+            zlbl.textContent = "ЗОНА: " + zi.n.toUpperCase();
+
+            let rep = "";
+            
+            if (isLipKiss) {
+                kissCount++;
+                
+                if (kissCount === 100) {
+                    triggerEnding();
+                    return;
+                }
+                
+                if (blush >= 100) {
+                    shock = true;
+                    elbl.textContent = "СОСТОЯНИЕ: КОГНИТИВНЫЙ СБОЙ (ПОЦЕЛУЙ)";
+                    rep = rnd(["«М-м-м!.. Нейронные цепи перегружены! Вы... Вы нарушили все протоколы!»", "«Это... Это совершенно вывело меня из строя. Я... Я не могу обработать этот импульс...»"]);
+                    setFace("shock");
+                    speak(rep, lvl, true);
+                } else {
+                    shock = false;
+                    elbl.textContent = "РЕАКЦИЯ: ПАНИКА / ЗАМЕШАТЕЛЬСТВО";
+                    
+                    let stageIndex = 0;
+                    if (kissCount > 30) stageIndex = 3;
+                    else if (kissCount > 15) stageIndex = 2;
+                    else if (kissCount > 5) stageIndex = 1;
+                    
+                    rep = rnd(LINES.z.lips[stageIndex]);
+                    setFace(lvl);
+                    speak(rep, lvl, false);
+                }
+            } else {
+                if (blush >= 100) {
+                    shock = true;
+                    elbl.textContent = "СОСТОЯНИЕ: КОГНИТИВНЫЙ СБОЙ (100%)";
+                    rep = rnd(LINES.s100);
+                    setFace("shock");
+                    speak(rep, lvl, true);
+                } else {
+                    shock = false;
+                    elbl.textContent = "РЕАКЦИЯ: " + li.e;
+                    rep = Math.random() < 0.55 ? rnd(LINES.z[zk]) : rnd(LINES.l[lvl]);
+                    setFace(lvl);
+                    speak(rep, lvl, false);
+                }
+            }
+            stxt.textContent = rep;
+        });
+    });
+
+    document.querySelectorAll(".ibtn").forEach(b => {
+        b.onclick = () => {
+            if (isGameOver) return;
+            document.querySelectorAll(".ibtn").forEach(x => x.classList.remove("sel"));
+            b.classList.add("sel");
+            lvl = b.dataset.lvl;
+        };
+    });
+
+    const bzones = document.getElementById("bzones");
+    if(bzones) {
+        bzones.onclick = function() {
+            if (isGameOver) return;
+            stage.classList.toggle("show-z");
+            this.classList.toggle("active");
+        };
+    }
+
+    const bsound = document.getElementById("bsound");
+    if(bsound) {
+        bsound.onclick = function() {
+            snd = !snd;
+            this.textContent = snd ? "Звук: ВКЛ" : "Звук: ВЫКЛ";
+            this.classList.toggle("active", snd);
+            if (!snd && "speechSynthesis" in window) {
+                window.speechSynthesis.cancel();
+            }
+        };
+    }
+
+    restartBtn.onclick = () => {
+        window.location.reload(); 
+    };
+
+    setInterval(() => {
+        if (isGameOver) return;
+        
+        if (blush > 0 && Date.now() - lastT > 2300) {
+            blush = Math.max(0, blush - 0.5);
+            updMeter();
+            
+            if (blush < 85) shock = false;
+            if (blush < 25 && !shock) setFace("neutral");
+            
+            if (calmTh >= 65 && blush < 65) {
+                calmTh = 64; 
+                elbl.textContent = "СОСТОЯНИЕ: СТАБИЛИЗАЦИЯ";
+                stxt.textContent = rnd(LINES.calm);
+            } else if (calmTh >= 30 && blush < 30) {
+                calmTh = 29; 
+                elbl.textContent = "СОСТОЯНИЕ: СНИЖЕНИЕ ИМПУЛЬСА";
+                stxt.textContent = rnd(LINES.calm);
+            } else if (calmTh > 0 && blush === 0) {
+                calmTh = 0; 
+                elbl.textContent = "СОСТОЯНИЕ: ГОМЕОСТАЗ"; 
+                zlbl.textContent = "НОРМА";
+                stxt.textContent = rnd(LINES.calm);
+            }
+        }
+    }, 200);
+  </script>
+</body>
+</html>
